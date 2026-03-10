@@ -60,17 +60,7 @@ Map {
     }
 
     plugin: Plugin {
-        name: "here"
-
-        PluginParameter {
-            name: "app_id"
-            value: "27CldTbuDTOoIAGxIjkd"
-        }
-
-        PluginParameter {
-            name: "app_code"
-            value: "<insert your api key from https://platform.here.com/portal/ here>"
-        }
+        name: "osm"
     }
 
     center {

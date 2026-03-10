@@ -53,7 +53,7 @@ ApplicationWindow {
         ListElement {
             name: QT_TR_NOOP("Tampere region (Nysse)")
             identifier: "tampere"
-            apiName: "finland"
+            apiName: "waltti"
             boundarycirclelat: 61.498
             boundarycirclelon: 23.759
         }
@@ -70,13 +70,6 @@ ApplicationWindow {
             apiName: "waltti"
             boundarycirclelat: 60.997
             boundarycirclelon: 24.465
-        }
-        ListElement {
-            name: QT_TR_NOOP("Iisalmi")
-            identifier: "iisalmi"
-            apiName: "waltti"
-            boundarycirclelat: 63.557
-            boundarycirclelon: 27.190
         }
         ListElement {
             name: QT_TR_NOOP("Joensuu region (JOJO)")
@@ -149,6 +142,27 @@ ApplicationWindow {
             boundarycirclelon: 25.471
         }
         ListElement {
+            name: QT_TR_NOOP("Pori (PJL)")
+            identifier: "pori"
+            apiName: "waltti"
+            boundarycirclelat: 61.487
+            boundarycirclelon: 21.797
+        }
+        ListElement {
+            name: QT_TR_NOOP("Raasepori (Bosse)")
+            identifier: "raasepori"
+            apiName: "waltti"
+            boundarycirclelat: 60.069
+            boundarycirclelon: 23.662
+        }
+        ListElement {
+            name: QT_TR_NOOP("Rauma")
+            identifier: "rauma"
+            apiName: "varely"
+            boundarycirclelat: 61.1288
+            boundarycirclelon: 21.5040
+        }
+        ListElement {
             name: QT_TR_NOOP("Rovaniemi (Linkkari)")
             identifier: "rovaniemi"
             apiName: "waltti"
@@ -156,7 +170,14 @@ ApplicationWindow {
             boundarycirclelon: 25.714
         }
         ListElement {
-            name: QT_TR_NOOP("Vaasa")
+            name: QT_TR_NOOP("Salo")
+            identifier: "salo"
+            apiName: "varely"
+            boundarycirclelat: 60.3848
+            boundarycirclelon: 23.1215
+        }
+        ListElement {
+            name: QT_TR_NOOP("Vaasa (Lifti)")
             identifier: "vaasa"
             apiName: "waltti"
             boundarycirclelat: 63.096
