@@ -35,6 +35,7 @@ import QtPositioning 5.3
 import MqttClient 1.0
 import "../js/reittiopas.js" as Reittiopas
 import "../js/sirilive.js" as Sirilive
+import "../js/vehicleheading.js" as VehicleHeading
 import "../js/storage.js" as Storage
 import "../js/UIConstants.js" as UIConstants
 import "../js/helper.js" as Helper
@@ -75,12 +76,28 @@ Item {
     }
 
     function addMqttVehicle(topic, payload) {
-        var payload_json = JSON.parse(payload)
-        var vehicleUniqueId = payload_json.VP.oper + payload_json.VP.veh;
-        for (var vehicleIndex = 0; vehicleIndex < vehicleModel.count; ++vehicleIndex) {
-            if (vehicleModel.get(vehicleIndex).modelUniqueId === vehicleUniqueId) {
-                vehicleModel.remove(vehicleIndex);
-                break;
+        var vehicle = JSON.parse(payload).VP
+        var vehicleUniqueId = VehicleHeading.key(["helsinki", vehicle.oper, vehicle.veh])
+        var now = Date.now() / 1000
+        VehicleHeading.prune(vehicleModel.vehicleHeadingHistory, now)
+        var heading = VehicleHeading.update(vehicleModel.vehicleHeadingHistory, {
+            id: vehicleUniqueId,
+            time: vehicle.tsi,
+            latitude: vehicle.lat,
+            longitude: vehicle.long,
+            trip: VehicleHeading.key([vehicle.oday, vehicle.route, vehicle.dir, vehicle.start]),
+            bearing: vehicle.hdg,
+            stopped: VehicleHeading.key([vehicle.stop]) !== undefined
+        }, now)
+        if (heading.ignored)
+            return
+
+        if (vehicleUniqueId) {
+            for (var vehicleIndex = 0; vehicleIndex < vehicleModel.count; ++vehicleIndex) {
+                if (vehicleModel.get(vehicleIndex).modelUniqueId === vehicleUniqueId) {
+                    vehicleModel.remove(vehicleIndex)
+                    break
+                }
             }
         }
         // Mqtt API doesn't support subway or ferry yet so leave those colors out for now
@@ -91,12 +108,12 @@ Item {
         else if (topic.substring(27, 32) === "train") {
             vehicleColor = "#61b700"
         }
-        var vehicleSpeed = Math.round(payload_json.VP.spd * 3.6) // Convert to km/h
-        vehicleModel.append({"modelUniqueId": vehicleUniqueId,
-                                "modelLongitude": payload_json.VP.long, "modelLatitude":
-                                payload_json.VP.lat, "modelCode": payload_json.VP.desi,
-                                "modelColor": vehicleColor, "modelBearing": payload_json.VP.hdg,
-                                "modelSpeed": vehicleSpeed})
+        var vehicleSpeed = Math.round(vehicle.spd * 3.6) // Convert to km/h
+        vehicleModel.append({modelUniqueId: vehicleUniqueId || "",
+                             modelLongitude: vehicle.long, modelLatitude: vehicle.lat,
+                             modelCode: vehicle.desi, modelColor: vehicleColor,
+                             modelBearing: heading.modelBearing, modelHasBearing: heading.modelHasBearing,
+                             modelSpeed: vehicleSpeed})
     }
 
     function next_station() {
@@ -169,6 +186,7 @@ Item {
         property bool done: false
         property string timeStamp: ""
         property var vehicleCodesToShowOnMap: []
+        property var vehicleHeadingHistory: ({})
     }
 
     Timer {
@@ -288,14 +306,13 @@ Item {
 
                     Image {
                         source: "qrc:/images/bearing_indicator.png"
-                        enabled: typeof modelBearing !== "undefined"
                         height: 10
                         width: 20
-                        visible: (typeof modelBearing !== "undefined") && (modelBearing != 0)
+                        visible: modelHasBearing
                         x: 15; y: -7.5
                         transform: Rotation {
                             origin.x: 10; origin.y: 32.5;
-                            angle: typeof modelBearing === "undefined" ? 0 : modelBearing
+                            angle: modelBearing
                         }
                     }
                 }

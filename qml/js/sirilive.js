@@ -30,6 +30,7 @@
 **********************************************************************/
 
 .pragma library
+.import "vehicleheading.js" as VehicleHeading
 
 var API = {}
 API['tampere'] = {}
@@ -124,6 +125,13 @@ LiveResult.prototype.result_handler = function() {
     _request_parent.model.done = true
 }
 
+function appendVehicle(model, observation, now, code, color) {
+    var heading = VehicleHeading.update(model.vehicleHeadingHistory, observation, now)
+    model.append({modelLongitude: observation.longitude, modelLatitude: observation.latitude,
+                  modelCode: code, modelColor: color, modelBearing: heading.modelBearing,
+                  modelHasBearing: heading.modelHasBearing})
+}
+
 LiveResult.prototype.parse_json = function(vehicles, parent) {
     if (typeof parent.model.clear === "function") {
         parent.model.clear()
@@ -133,11 +141,15 @@ LiveResult.prototype.parse_json = function(vehicles, parent) {
     var color = "#08a7cc";
     var vehicleTypeAndCode = {};
     var allowedVehicles = parent.model.vehicleCodesToShowOnMap
+    var now = Date.now() / 1000
+    VehicleHeading.prune(parent.model.vehicleHeadingHistory, now)
 
     if (parent.api_type === 'tampere') {
-        for (monitoredVehicle in vehicles.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity) {
-            vehicleData = vehicles.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity[monitoredVehicle]
-            code = vehicleData.MonitoredVehicleJourney.LineRef.value
+        var activities = vehicles.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity
+        for (monitoredVehicle in activities) {
+            vehicleData = activities[monitoredVehicle]
+            var journey = vehicleData.MonitoredVehicleJourney
+            code = journey.LineRef.value
             // The vehicle type isn't available in the API, so hard-code the tram lines.
             if (code == "1" || code == "3") {
                 vehicleTypeAndCode = {"type": "tram", "code": code}
@@ -146,7 +158,18 @@ LiveResult.prototype.parse_json = function(vehicles, parent) {
                 vehicleTypeAndCode = {"type": "bus", "code": code}
             }
             if (showVehicle(vehicleTypeAndCode, allowedVehicles)) {
-                parent.model.append({"modelLongitude" : vehicleData.MonitoredVehicleJourney.VehicleLocation.Longitude, "modelLatitude" : vehicleData.MonitoredVehicleJourney.VehicleLocation.Latitude, "modelCode" : code, "modelColor" : color, "modelBearing" : vehicleData.MonitoredVehicleJourney.Bearing})
+                var location = journey.VehicleLocation || {}
+                var frame = journey.FramedVehicleJourneyRef || {}
+                appendVehicle(parent.model, {
+                    id: VehicleHeading.key(["tampere", (journey.VehicleRef || {}).value]),
+                    time: VehicleHeading.number(vehicleData.RecordedAtTime) / 1000,
+                    latitude: location.Latitude,
+                    longitude: location.Longitude,
+                    trip: VehicleHeading.key([code, (journey.DirectionRef || {}).value,
+                                             (frame.DataFrameRef || {}).value, frame.DatedVehicleJourneyRef]),
+                    bearing: journey.Bearing,
+                    stopped: (journey.MonitoredCall || {}).VehicleAtStop === true
+                }, now, code, color)
             }
         }
     }
@@ -159,8 +182,16 @@ LiveResult.prototype.parse_json = function(vehicles, parent) {
                 // Default to bus in Turku for now
                 vehicleTypeAndCode = {"type": "bus", "code": code}
                 if (showVehicle(vehicleTypeAndCode, allowedVehicles)) {
-                    // Turku API doesn't contain bearing so add zero
-                    parent.model.append({"modelLongitude" : vehicleData.longitude, "modelLatitude" : vehicleData.latitude, "modelCode" : code, "modelColor" : color, "modelBearing" : 0})
+                    appendVehicle(parent.model, {
+                        id: VehicleHeading.key(["turku", vehicleData.vehicleref]) ||
+                            VehicleHeading.key(["turku", monitoredVehicle]),
+                        time: vehicleData.recordedattime,
+                        latitude: vehicleData.latitude,
+                        longitude: vehicleData.longitude,
+                        trip: VehicleHeading.key([code, vehicleData.directionref, vehicleData.originaimeddeparturetime]),
+                        bearing: vehicleData.bearing,
+                        stopped: vehicleData.vehicleatstop === true
+                    }, now, code, color)
                 }
             }
         }
