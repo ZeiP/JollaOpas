@@ -28,6 +28,7 @@ Files:
 - '%{_bindir}/%{name}'
 - '%{_datadir}/%{name}/qml'
 - '%{_datadir}/%{name}/localization'
+- '%{_datadir}/%{name}/licenses'
 - '%{_datadir}/applications/%{name}.desktop'
 - '%{_datadir}/icons/hicolor/'
 PkgBR: []

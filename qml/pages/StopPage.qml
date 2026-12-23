@@ -40,6 +40,8 @@ Page {
     id: stop_page
     property string leg_code: ""
     property int leg_index: 0
+    property string regionId: ""
+    property string routerName: ""
     property alias position: position
     backNavigation: !appWindow.mapVisible ? true : appWindow.followMode ? true : false
     state: appWindow.mapVisible ? "map" : "normal"
@@ -58,10 +60,15 @@ Page {
     }
 
     function dumpStops(index, model) {
-        var legdata = appWindow.itinerariesModel.get(appWindow.itinerariesIndex).legs.get(index)
+        var itinerary = appWindow.itinerariesModel.get(appWindow.itinerariesIndex)
+        regionId = itinerary.regionId || ""
+        routerName = itinerary.routerName || ""
+        var legdata = itinerary.legs.get(index)
         var stop = {
             "name" : legdata.from.name,
             "shortCode" : legdata.from.shortCode,
+            "stopId" : legdata.from.stopId || "",
+            "platformCode" : legdata.from.platformCode || "",
             "latitude" : legdata.from.latitude,
             "longitude" : legdata.from.longitude,
             "arrTime" : 0,
@@ -71,11 +78,18 @@ Page {
         model.append(stop)
         var countOfLocations = legdata.locs.count;
         for (var locindex = 0; locindex < countOfLocations; ++locindex) {
-            var locdata =  legdata.locs.get(locindex)
-            model.append(locdata)
+            var locdata = legdata.locs.get(locindex)
+            model.append({
+                name: locdata.name, shortCode: locdata.shortCode, stopId: locdata.stopId || "",
+                platformCode: locdata.platformCode || "", latitude: locdata.latitude,
+                longitude: locdata.longitude, arrTime: locdata.arrTime,
+                depTime: locdata.depTime, time_diff: locdata.time_diff
+            })
         }
         stop.name = legdata.to.name
         stop.shortCode = legdata.to.shortCode
+        stop.stopId = legdata.to.stopId || ""
+        stop.platformCode = legdata.to.platformCode || ""
         stop.latitude = legdata.to.latitude
         stop.longitude = legdata.to.longitude
         model.append(stop)
@@ -133,6 +147,13 @@ Page {
         property int currentStop: -1
         delegate: StopDelegate {
             highlight: routeList.currentStop == index
+            onDeparturesRequested: {
+                pageStack.push(Qt.resolvedUrl("DepartureBoardPage.qml"), {
+                    region: regions.getRegion(stop_page.regionId),
+                    routerName: stop_page.routerName,
+                    stops: [stop]
+                })
+            }
             onNear: {
                 routeList.currentStop = index
             }
@@ -172,6 +193,7 @@ Page {
     Component {
         id: map_component
         MapElement {
+            liveMapVisible: stop_page.status === PageStatus.Active && stop_page.state === "map"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.fill: parent
             MapButton {

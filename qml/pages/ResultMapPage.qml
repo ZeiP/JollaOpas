@@ -36,10 +36,12 @@ import "../js/UIConstants.js" as UIConstants
 import "../components"
 
 Page {
+    id: resultMapPage
     backNavigation: false
 
     MapElement {
         id: map
+        liveMapVisible: resultMapPage.status === PageStatus.Active
 
         anchors {
             top: parent.top

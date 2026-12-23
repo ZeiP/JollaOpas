@@ -1,21 +1,20 @@
 #include "qmlmqttsubscription.h"
-#include "qmlmqttclient.h"
 
-QmlQmqttSubscription::QmlQmqttSubscription(const QString &topicFilter, QmlQmqttClient *parent) : 
-    QObject(parent),
-    m_topicMatcher(createMatcher(topicFilter)),
-    m_topicFilter(topicFilter)
-{
-}
+#include <QStringList>
 
-bool QmlQmqttSubscription::isMatch(const QString &topic) const
+bool QmlQmqttSubscription::matches(const QString &filter, const QString &topic)
 {
-    return m_topicMatcher.match(topic).hasMatch();
-}
+    const QStringList levels = filter.split('/');
+    const QStringList values = topic.split('/');
+    if (topic.startsWith('$') && (levels.first() == "+" || levels.first() == "#"))
+        return false;
 
-QRegularExpression QmlQmqttSubscription::createMatcher(const QString &topic)
-{
-    QString re = topic;
-    re.replace("+", "[a-zA-Z0-9_-]+").replace("#", "[a-zA-Z0-9_\\-/]+").replace("$", "\\$");
-    return QRegularExpression(re);
+    for (int index = 0; index < levels.size(); ++index) {
+        const QString &level = levels[index];
+        if (level == "#")
+            return index == levels.size() - 1;
+        if (index >= values.size() || (level != "+" && level != values[index]))
+            return false;
+    }
+    return levels.size() == values.size();
 }

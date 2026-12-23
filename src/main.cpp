@@ -30,8 +30,10 @@
 **********************************************************************/
 
 #include <QtQuick>
+#include <QQmlContext>
+#include "departuretime.h"
 #include "qmlmqttclient.h"
-#include "qmlmqttsubscription.h"
+#include "vehiclepositiondecoder.h"
 #include <sailfishapp.h>
 
 int main(int argc, char *argv[])
@@ -39,11 +41,12 @@ int main(int argc, char *argv[])
     QGuiApplication *app = SailfishApp::application(argc, argv);
     QString locale = QLocale::system().name();
     qmlRegisterType<QmlQmqttClient>("MqttClient", 1, 0, "MqttClient");
-    qmlRegisterUncreatableType<QmlQmqttSubscription>("MqttClient", 1, 0, "MqttSubscription", QLatin1String("Subscriptions are read-only"));
     QTranslator translator;
     translator.load(locale,SailfishApp::pathTo(QString("localization")).toLocalFile());
     app->installTranslator(&translator);
     QQuickView *view = SailfishApp::createView();
+    view->rootContext()->setContextProperty("departureTime", new DepartureTime(view));
+    view->rootContext()->setContextProperty("vehiclePositionDecoder", new VehiclePositionDecoder(view));
     view->setSource(SailfishApp::pathTo("qml/main.qml"));
     view->showFullScreen();
     return app->exec();

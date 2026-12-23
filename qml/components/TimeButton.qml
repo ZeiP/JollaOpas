@@ -38,8 +38,12 @@ BackgroundItem {
     width: timeButton.width
     property date storedDate
     property alias text: timeButton.text
+    property int pickerHour: storedDate.getHours()
+    property int pickerMinute: storedDate.getMinutes()
+    property bool use24HourClock: false
 
     signal timeChanged(var newTime)
+    signal clockChanged(int hour, int minute)
 
     function updateTime() {
         storedDate = new Date()
@@ -50,15 +54,19 @@ BackgroundItem {
         id: timeButton
         font.pixelSize: Theme.fontSizeMedium
         anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
         text: Qt.formatTime(storedDate, "hh:mm")
     }
 
     onClicked: {
-        var dialog = pageStack.push("Sailfish.Silica.TimePickerDialog",
-            {hour: storedDate.getHours(), minute: storedDate.getMinutes()})
+        var settings = {hour: pickerHour, minute: pickerMinute}
+        if (use24HourClock)
+            settings.hourMode = DateTime.TwentyFourHours
+        var dialog = pageStack.push("Sailfish.Silica.TimePickerDialog", settings)
         dialog.accepted.connect(function() {
             timeContainer.storedDate = dialog.time
             timeContainer.timeChanged(timeContainer.storedDate)
+            timeContainer.clockChanged(dialog.hour, dialog.minute)
         })
     }
 }

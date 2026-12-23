@@ -36,8 +36,23 @@ import QtPositioning 5.3
 ListItem {
     id: stop_item
     signal near
+    signal departuresRequested(var stop)
     contentHeight: Theme.itemSizeMedium
     property bool highlight: false
+    menu: stopId ? departuresMenu : null
+
+    Component {
+        id: departuresMenu
+        ContextMenu {
+            MenuItem {
+                text: qsTr("Departures")
+                onClicked: stop_item.departuresRequested({
+                    gtfsId: model.stopId, name: model.name, code: model.shortCode || "",
+                    platformCode: model.platformCode
+                })
+            }
+        }
+    }
 
     onClicked: {
         // follow mode disables panning to location

@@ -1,161 +1,241 @@
-#include <QDebug>
 #include "qmlmqttclient.h"
 #include "qmlmqttsubscription.h"
-#include <QSslConfiguration>
+#include "../libmqtt/qmqtt.h"
 
-QmlQmqttClient::QmlQmqttClient(QObject *parent) :
-    QObject(parent)
+#include <QDebug>
+#include <QSslConfiguration>
+#include <QThread>
+#include <QUuid>
+
+MqttConnection::MqttConnection() : m_retry(this), m_timeout(this)
+{
+    m_retry.setInterval(30000);
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, &MqttConnection::updateConnection);
+
+    m_timeout.setSingleShot(true);
+    connect(&m_timeout, &QTimer::timeout, this, [this]() {
+        qDebug().noquote() << "Live MQTT" << m_hostname
+                           << (m_connected ? "keepalive timed out" : "timed out waiting for broker connection");
+        connectionFailed();
+    });
+}
+
+MqttConnection::~MqttConnection()
+{
+    stopConnection();
+}
+
+QmlQmqttClient::QmlQmqttClient(QObject *parent) : QObject(parent)
 {
 }
 
 QmlQmqttClient::~QmlQmqttClient()
 {
-    for (QmlQmqttSubscription *subscriber: m_subscriptions) {
-        // using deleteLater seems to fix frequent crashes when destructing the client
-        subscriber->deleteLater();
-    }
+    // Let a pending socket operation unwind without blocking map teardown.
+    if (m_thread)
+        m_thread->quit();
 }
 
-void QmlQmqttClient::setHostname(const QString &h)
+void QmlQmqttClient::setHostname(const QString &hostname)
 {
-    if (m_hostname == h)
+    if (m_hostname == hostname)
         return;
-    m_hostname = h;
-    m_client.reset();
+
+    m_hostname = hostname;
+    ++m_session;
+    setConnected(false);
+    updateConnection();
+    emit hostnameChanged();
 }
 
-void QmlQmqttClient::setPort(quint16 port)
+void QmlQmqttClient::setActive(bool active)
 {
-    if (m_port == port)
+    if (m_active == active)
         return;
-    m_port = port;
+
+    m_active = active;
+    ++m_session;
+    setConnected(false);
+    updateConnection();
+    emit activeChanged();
 }
 
-QmlQmqttSubscription *QmlQmqttClient::subscribe(const QString &topicFilter)
+void QmlQmqttClient::setFilters(const QStringList &filters)
 {
-    for (QmlQmqttSubscription *subscriber: m_subscriptions)
-    {
-        if (subscriber->topicFilter() == topicFilter)
-            return subscriber;
+    QStringList unique = filters;
+    unique.removeDuplicates();
+    if (m_filters == unique)
+        return;
+
+    const bool changedAvailability = m_filters.isEmpty() != unique.isEmpty();
+    m_filters = unique;
+    if (changedAvailability) {
+        ++m_session;
+        setConnected(false);
     }
-    QmlQmqttSubscription *subscriber = new QmlQmqttSubscription(topicFilter, this);
-    connect(subscriber, &QmlQmqttSubscription::destroyed, this, &QmlQmqttClient::onDestroyed);
-    m_subscriptions.append(subscriber);
-    if (m_client != nullptr)
-    {
-        qDebug() << "Subscribing to" << topicFilter;
-        m_client->subscribe(topicFilter);
-    }
-    return subscriber;
+    updateConnection();
+    emit filtersChanged();
 }
 
-void QmlQmqttClient::unsubscribe(const QString &topicFilter)
+void QmlQmqttClient::updateConnection()
 {
-    for (QmlQmqttSubscription *subscription: m_subscriptions)
-    {
-        if (subscription->topicFilter() == topicFilter)
-        {
-            // The onDestroyed function will unsubscribe the topic
-            // using deleteLater seems to fix frequent crashes when destructing the client
-            subscription->deleteLater();
-            return;
+    const bool enabled = m_active && !m_hostname.isEmpty() && !m_filters.isEmpty();
+    if (!m_thread && enabled) {
+        m_thread = new QThread;
+        m_thread->setObjectName(QStringLiteral("Live MQTT"));
+        auto connection = new MqttConnection;
+        connection->moveToThread(m_thread);
+        connect(m_thread, &QThread::finished, connection, &QObject::deleteLater);
+        connect(m_thread, &QThread::finished, m_thread, &QObject::deleteLater);
+        connect(this, &QmlQmqttClient::connectionRequested,
+                connection, &MqttConnection::configure, Qt::QueuedConnection);
+        connect(connection, &MqttConnection::connectedChanged, this, [this](bool connected, quint64 session) {
+            if (session == m_session)
+                setConnected(connected);
+        });
+        connect(connection, &MqttConnection::messageReceived, this,
+                [this](const QString &topic, const QByteArray &payload, quint64 session) {
+            if (session == m_session)
+                emit messageReceived(topic, payload);
+        });
+        m_thread->start();
+    }
+    if (m_thread)
+        emit connectionRequested(m_hostname, enabled ? m_filters : QStringList(), m_session);
+}
+
+void MqttConnection::configure(const QString &hostname, const QStringList &filters, quint64 session)
+{
+    if (m_session != session) {
+        m_retry.stop();
+        stopConnection();
+        m_session = session;
+    }
+    m_hostname = hostname;
+    const QStringList previous = m_filters;
+    m_filters = filters;
+    if (m_connected) {
+        for (const QString &filter : previous) {
+            if (m_client && !m_filters.contains(filter)) {
+                m_reportedFilters.remove(filter);
+                m_client->unsubscribe(filter);
+            }
+        }
+        for (const QString &filter : m_filters) {
+            if (m_client && !previous.contains(filter))
+                m_client->subscribe(filter);
         }
     }
-    qWarning() << "No QmlQmqttSubscription object found with filter" << topicFilter;
+    updateConnection();
 }
 
-void QmlQmqttClient::unsubscribe(QmlQmqttSubscription *subscription)
+void MqttConnection::updateConnection()
 {
-    if (!m_subscriptions.contains(subscription))
-    {
-        qWarning() << "Cannot unsubscribe, because QmlQmqttSubscription object is not stored here";
-        return;
+    if (m_filters.isEmpty()) {
+        m_retry.stop();
+        stopConnection();
+    } else if (!m_client && !m_retry.isActive()) {
+        startConnection();
     }
-    // The onDestroyed function will unsubscribe the topic
-    // using deleteLater seems to fix frequent crashes when destructing the client
-    subscription->deleteLater();
-    Q_ASSERT(!m_subscriptions.contains(subscription));
 }
 
-void QmlQmqttClient::publish(const QString &topic, const QString &message)
+void MqttConnection::startConnection()
 {
-    if (m_client == nullptr || !m_client->isConnectedToHost())
-    {
-        qWarning() << "Cannot publish because client is not connected";
-    }
-    m_client->publish(QMQTT::Message(0, topic, message.toUtf8()));
-}
-
-void QmlQmqttClient::connectToHost()
-{
-    if (m_client == nullptr)
-    {
-        qDebug() << "Creating MQTT connection with" << m_hostname << m_port;
-        // TODO: how to provide QSslConfiguration to the client in case of SSL?
-
-        QSslConfiguration sslConfig = QSslConfiguration::defaultConfiguration();
-        m_client.reset(new QMQTT::Client(m_hostname, m_port, sslConfig, false));
-
-        //m_client->setUsername(m_url.userName());
-        //m_client->setPassword(m_url.password().toUtf8());
-        connect(m_client.data(), &QMQTT::Client::connected, this, &QmlQmqttClient::onConnected);
-        connect(m_client.data(), &QMQTT::Client::disconnected, this, &QmlQmqttClient::onDisconnected);
-        connect(m_client.data(), &QMQTT::Client::received, this, &QmlQmqttClient::onMessageReceived);
-    }
+    qDebug().noquote() << "Live MQTT connecting to" << m_hostname << "on port 8883, filters:" << m_filters.join(", ");
+    m_client = new QMQTT::Client(m_hostname, 8883, QSslConfiguration::defaultConfiguration(), false, this);
+    m_client->setVersion(QMQTT::V3_1_1);
+    const QByteArray suffix = QUuid::createUuid().toRfc4122().toHex().left(12);
+    m_client->setClientId(QStringLiteral("JollaOpas") + QString::fromLatin1(suffix));
     m_client->setCleanSession(true);
+    m_client->setKeepAlive(30);
+    m_client->setAutoReconnect(false);
+
+    connect(m_client, &QMQTT::Client::connected, this, [this]() {
+        qDebug().noquote() << "Live MQTT connected to" << m_hostname;
+        m_timeout.start(60000);
+        for (const QString &filter : m_filters) {
+            if (!m_client)
+                return;
+            m_client->subscribe(filter);
+        }
+        if (m_client)
+            setConnected(true);
+    });
+    connect(m_client, &QMQTT::Client::disconnected, this, [this]() {
+        qDebug().noquote() << "Live MQTT disconnected from" << m_hostname;
+        connectionFailed();
+    });
+    connect(m_client, &QMQTT::Client::error, this, [this](QMQTT::ClientError error) {
+        qDebug().noquote() << "Live MQTT" << m_hostname << "connection error" << static_cast<int>(error);
+        connectionFailed();
+    });
+    connect(m_client, &QMQTT::Client::pingresp, this, [this]() {
+        if (m_connected)
+            m_timeout.start(60000);
+    });
+    connect(m_client, &QMQTT::Client::subscribed, this, [this](const QString &filter, quint8 qos) {
+        if (qos == 0x80) {
+            qDebug().noquote() << "Live MQTT" << m_hostname << "rejected subscription" << filter;
+            connectionFailed();
+        } else {
+            qDebug().noquote() << "Live MQTT" << m_hostname << "subscribed to" << filter;
+        }
+    });
+    connect(m_client, &QMQTT::Client::received, this, [this](const QMQTT::Message &message) {
+        const QString topic = message.topic();
+        for (const QString &filter : m_filters) {
+            if (QmlQmqttSubscription::matches(filter, topic)) {
+                if (!m_reportedFilters.contains(filter)) {
+                    m_reportedFilters.insert(filter);
+                    qDebug().noquote() << "Live MQTT" << m_hostname << "received a packet for" << filter
+                                       << "(" << message.payload().size() << "bytes)";
+                }
+                emit messageReceived(topic, message.payload(), m_session);
+                return;
+            }
+        }
+    });
+
+    m_timeout.start(15000);
     m_client->connectToHost();
+    qDebug().noquote() << "Live MQTT connection attempt started for" << m_hostname;
 }
 
-void QmlQmqttClient::disconnectFromHost()
+void MqttConnection::stopConnection()
 {
-    if (m_client == nullptr)
-        return;
-    m_client->disconnectFromHost();
-    emit connectedChanged();
-}
-
-void QmlQmqttClient::onConnected()
-{
-    for (QmlQmqttSubscription *subscriber: m_subscriptions)
-        m_client->subscribe(subscriber->topicFilter());
-    emit connectedChanged();
-}
-
-void QmlQmqttClient::onDisconnected()
-{
-    emit connectedChanged();
-}
-
-void QmlQmqttClient::onDestroyed()
-{
-    QmlQmqttSubscription *subscriber = static_cast<QmlQmqttSubscription *>(sender());
-    if (m_client != nullptr)
-        m_client->unsubscribe(subscriber->topicFilter());
-    m_subscriptions.removeOne(subscriber);
-}
-
-void QmlQmqttClient::onMessageReceived(const QMQTT::Message &message)
-{
-    QList<QmlQmqttSubscription *> matches;
-    // This may seem a little paranoia: first we collect all subscriptions which are interested
-    // in the message (there may be multiple), and next we emit the signals. We do this, because
-    // a slot connected to the signal may cause m_subscriptions to change, which would invalidate
-    // its iterators and may crash the loop.
-    for (QmlQmqttSubscription *subscriber: m_subscriptions)
-    {
-        if (subscriber->isMatch(message.topic()))
-            matches.append(subscriber);
+    m_timeout.stop();
+    m_reportedFilters.clear();
+    if (m_client) {
+        QMQTT::Client *client = m_client;
+        m_client = nullptr;
+        qDebug().noquote() << "Live MQTT closing connection to" << client->hostName();
+        client->disconnect(this);
+        client->disconnectFromHost();
+        client->deleteLater();
     }
-    if (matches.isEmpty())
-    {
-        qWarning() << "Message receiver, but no subscriber found. Topic was:" << message.topic();
-        return;
+    setConnected(false);
+}
+
+void MqttConnection::connectionFailed()
+{
+    stopConnection();
+    if (!m_filters.isEmpty())
+        m_retry.start();
+}
+
+void MqttConnection::setConnected(bool connected)
+{
+    if (m_connected != connected) {
+        m_connected = connected;
+        emit connectedChanged(connected, m_session);
     }
-    for (QmlQmqttSubscription *subscriber: matches)
-    {
-        // Check if the subscription is still present in the main list, because it may be removed
-        // in a slot connected to QmlQmqttSubscription::messageReceived.
-        if (m_subscriptions.contains(subscriber))
-            emit subscriber->messageReceived(message.topic(), QString::fromUtf8(message.payload()));
+}
+
+void QmlQmqttClient::setConnected(bool connected)
+{
+    if (m_connected != connected) {
+        m_connected = connected;
+        emit connectedChanged();
     }
 }

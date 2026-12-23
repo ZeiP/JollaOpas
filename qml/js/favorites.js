@@ -50,7 +50,70 @@ function initialize() {
             tx.executeSql('CREATE TABLE IF NOT EXISTS favorites(coord TEXT UNIQUE, type TEXT NOT NULL, api TEXT NOT NULL, name TEXT NOT NULL);');
             // Favourite routes, fixed amount of 4 per City, in different table
             tx.executeSql('CREATE TABLE IF NOT EXISTS favoriteRoutes(routeIndex INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, api TEXT NOT NULL, fromCoord TEXT NOT NULL, fromName TEXT NOT NULL, toCoord TEXT NOT NULL, toName TEXT NOT NULL);');
+            tx.executeSql('CREATE TABLE IF NOT EXISTS favoriteStops (region TEXT NOT NULL, stopId TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, platformCode TEXT NOT NULL, PRIMARY KEY (region, stopId));');
+            tx.executeSql('CREATE TABLE IF NOT EXISTS departureBoards (boardId INTEGER PRIMARY KEY AUTOINCREMENT, region TEXT NOT NULL, name TEXT NOT NULL, nameKey TEXT NOT NULL, stops TEXT NOT NULL, UNIQUE (region, nameKey));');
           });
+}
+
+function favoriteStops(region) {
+    var stops = [];
+    getDatabase().readTransaction(function(tx) {
+        var result = tx.executeSql('SELECT stopId, name, code, platformCode FROM favoriteStops WHERE region = ? ORDER BY name COLLATE NOCASE, code, stopId;', [region]);
+        for (var index = 0; index < result.rows.length; ++index) {
+            var row = result.rows.item(index);
+            stops.push({gtfsId: row.stopId, name: row.name, code: row.code, platformCode: row.platformCode});
+        }
+    });
+    return stops;
+}
+
+function setStopFavorite(region, stop, favorite) {
+    getDatabase().transaction(function(tx) {
+        if (favorite) {
+            tx.executeSql("INSERT OR REPLACE INTO favoriteStops (region, stopId, name, code, platformCode) VALUES (?, ?, ?, COALESCE(?, ''), COALESCE(?, ''));",
+                          [region, stop.gtfsId, stop.name, stop.code || "", stop.platformCode || ""]);
+        } else {
+            tx.executeSql('DELETE FROM favoriteStops WHERE region = ? AND stopId = ?;', [region, stop.gtfsId]);
+        }
+    });
+}
+
+function departureBoards(region) {
+    var boards = [];
+    getDatabase().readTransaction(function(tx) {
+        var result = tx.executeSql('SELECT boardId, name, stops FROM departureBoards WHERE region = ? ORDER BY name COLLATE NOCASE, boardId;', [region]);
+        for (var index = 0; index < result.rows.length; ++index) {
+            var row = result.rows.item(index);
+            var stops = JSON.parse(row.stops);
+            boards.push({id: row.boardId, name: row.name, stops: stops});
+        }
+    });
+    return boards;
+}
+
+function saveDepartureBoard(region, boardId, name, stops) {
+    var savedId = 0;
+    getDatabase().transaction(function(tx) {
+        var nameKey = name.toLowerCase();
+        var encoded = JSON.stringify(stops);
+        if (boardId) {
+            var updated = tx.executeSql('UPDATE departureBoards SET name = ?, nameKey = ?, stops = ? WHERE region = ? AND boardId = ?;',
+                                        [name, nameKey, encoded, region, boardId]);
+            if (updated.rowsAffected)
+                savedId = boardId;
+        } else {
+            var inserted = tx.executeSql('INSERT INTO departureBoards (region, name, nameKey, stops) VALUES (?, ?, ?, ?);',
+                                         [region, name, nameKey, encoded]);
+            savedId = Number(inserted.insertId);
+        }
+    });
+    return savedId;
+}
+
+function deleteDepartureBoard(region, boardId) {
+    getDatabase().transaction(function(tx) {
+        tx.executeSql('DELETE FROM departureBoards WHERE region = ? AND boardId = ?;', [region, boardId]);
+    });
 }
 
 // This function is used to write a setting into the database
@@ -95,7 +158,7 @@ function addFavoriteRoute(type, api, fromCoord, fromName, toCoord, toName, updat
         else {
             rs = tx.executeSql('SELECT routeIndex FROM favoriteRoutes WHERE type = ? AND api = ?', [type,api]);
             // Check that there is still place for favoriteRoute (limited up to 4 per City)
-            if (rs.rows.length >= 4) {
+            if (rs.rows.length >= 10) {
                 res = "Error"
             }
             else {

@@ -1,80 +1,83 @@
 #ifndef QML_QMQTT_CLIENT_H
 #define QML_QMQTT_CLIENT_H
 
-#include <QList>
+#include <QByteArray>
 #include <QObject>
-#include <QScopedPointer>
-#include <QString>
-#include <QUrl>
-#include "../libmqtt/qmqtt.h"
-class QmlQmqttSubscription;
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+
+class QThread;
+namespace QMQTT { class Client; }
 
 class QmlQmqttClient : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString hostname READ hostname WRITE setHostname NOTIFY hostnameChanged)
-    Q_PROPERTY(quint16 port READ port WRITE setPort NOTIFY portChanged)
+    Q_PROPERTY(QStringList filters READ filters WRITE setFilters NOTIFY filtersChanged)
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+
 public:
     explicit QmlQmqttClient(QObject *parent = nullptr);
-
     ~QmlQmqttClient() override;
 
-    QString hostname() const
-    {
-      return m_hostname;
-    }
-
-    void setHostname(const QString &h);
-
-    quint16 port() const
-    {
-      return m_port;
-    }
-
-    void setPort(quint16 port);
-
-    bool connected() const
-    {
-        return m_client != nullptr && m_client->isConnectedToHost();
-    }
-    QList<QmlQmqttSubscription *> topics() const {
-        return m_subscriptions;
-    }
-
-    Q_INVOKABLE QmlQmqttSubscription *subscribe(const QString &topicFilter);
-
-    Q_INVOKABLE void unsubscribe(const QString &topicFilter);
-
-    Q_INVOKABLE void unsubscribe(QmlQmqttSubscription *subscription);
-
-    Q_INVOKABLE void publish(const QString& topic, const QString& message);
-
-    Q_INVOKABLE void connectToHost();
-
-    Q_INVOKABLE void disconnectFromHost();
+    QString hostname() const { return m_hostname; }
+    void setHostname(const QString &hostname);
+    QStringList filters() const { return m_filters; }
+    void setFilters(const QStringList &filters);
+    bool active() const { return m_active; }
+    void setActive(bool active);
+    bool connected() const { return m_connected; }
 
 signals:
-  void hostnameChanged();
-
-  void portChanged();
-
-  void connectedChanged();
-
-private slots:
-    void onConnected();
-
-    void onDisconnected();
-
-    void onDestroyed();
-
-    void onMessageReceived(const QMQTT::Message &message);
+    void hostnameChanged();
+    void filtersChanged();
+    void activeChanged();
+    void connectedChanged();
+    void messageReceived(const QString &topic, const QByteArray &payload);
 
 private:
-    QList<QmlQmqttSubscription *> m_subscriptions;
+    Q_SIGNAL void connectionRequested(const QString &hostname, const QStringList &filters, quint64 session);
+    void updateConnection();
+    void setConnected(bool connected);
+
     QString m_hostname;
-    QScopedPointer<QMQTT::Client> m_client;
-    quint16 m_port;
+    QStringList m_filters;
+    QThread *m_thread = nullptr;
+    quint64 m_session = 0;
+    bool m_active = false;
+    bool m_connected = false;
 };
 
-#endif // QML_QMQTT_CLIENT_H
+class MqttConnection : public QObject
+{
+    Q_OBJECT
+
+public:
+    MqttConnection();
+    ~MqttConnection() override;
+    void configure(const QString &hostname, const QStringList &filters, quint64 session);
+
+signals:
+    void connectedChanged(bool connected, quint64 session);
+    void messageReceived(const QString &topic, const QByteArray &payload, quint64 session);
+
+private:
+    void updateConnection();
+    void startConnection();
+    void stopConnection();
+    void connectionFailed();
+    void setConnected(bool connected);
+
+    QString m_hostname;
+    QStringList m_filters;
+    QSet<QString> m_reportedFilters;
+    QMQTT::Client *m_client = nullptr;
+    QTimer m_retry;
+    QTimer m_timeout;
+    bool m_connected = false;
+    quint64 m_session = 0;
+};
+
+#endif

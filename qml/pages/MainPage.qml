@@ -226,6 +226,10 @@ Page {
 
         PullDownMenu {
             MenuItem { text: qsTr("Settings"); onClicked: { pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) } }
+            MenuItem {
+                text: qsTr("Find a stop")
+                onClicked: pageStack.push(Qt.resolvedUrl("StopChooserPage.qml"), { region: regions.getRegion() })
+            }
             MenuItem { text: qsTr("Manage favorite places"); onClicked: pageStack.push(Qt.resolvedUrl("FavoritesPage.qml")) }
             MenuItem {
                 enabled: endpointsValid

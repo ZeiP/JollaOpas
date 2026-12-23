@@ -30,13 +30,13 @@
 **********************************************************************/
 
 import QtQuick 2.1
+import QtQml.Models 2.1
 import QtLocation 5.0
 import QtPositioning 5.3
 import MqttClient 1.0
-import "../js/reittiopas.js" as Reittiopas
 import "../js/sirilive.js" as Sirilive
+import "../js/livevehicles.js" as LiveVehicles
 import "../js/vehicleheading.js" as VehicleHeading
-import "../js/storage.js" as Storage
 import "../js/UIConstants.js" as UIConstants
 import "../js/helper.js" as Helper
 import "../js/theme.js" as Theme
@@ -45,75 +45,134 @@ Item {
     id: map_element
     property bool positioningActive : true
     property alias flickable_map : flickable_map
-    property variant mqttSubscriptionMap : []
+    property bool liveMapVisible: false
+    property bool liveInitialized: false
+    property string liveRegion: ""
+    property var liveSources: LiveVehicles.sourceRoutes([], "")
+    property var streamTimestamps: ({})
+    property var loggedSources: Object.create(null)
+    property real lastPositionAt: 0
+    property real liveClock: 0
+    property var siriRequest: null
+    property int siriGeneration: 0
+    readonly property bool liveActive: liveInitialized && liveMapVisible && visible && Qt.application.active
 
     MqttClient {
-        id: mqttClient
+        id: hfpClient
         hostname: "mqtt.hsl.fi"
+        filters: map_element.liveSources.hfp
+        active: map_element.liveActive
+        onMessageReceived: map_element.receiveMqttPositions(topic, payload)
     }
-    Component.onDestruction: {
-        if (appWindow.currentApi === "helsinki") {
-            mqttClient.disconnectFromHost()
+
+    MqttClient {
+        id: regionalClient
+        hostname: "mqtt.digitransit.fi"
+        filters: map_element.liveSources.regional
+        active: map_element.liveActive
+        onMessageReceived: map_element.receiveMqttPositions(topic, payload)
+    }
+
+    onLiveActiveChanged: {
+        if (liveActive) {
+            liveClock = Date.now() / 1000
+            requestSiriPositions()
+        } else {
+            cancelSiriRequest()
+            vehicleModel.clear()
+            vehicleModel.vehicleHeadingHistory = ({})
+            streamTimestamps = ({})
+            loggedSources = Object.create(null)
+            lastPositionAt = 0
         }
     }
 
-    Connections {
-        target: Qt.application
-        onActiveChanged: {
-            if(Qt.application.active) {
-                vehicleUpdateTimer.start()
-            }
-            else {
-                vehicleModel.clear()
-                if (appWindow.currentApi !== "helsinki") {
-                    vehicleUpdateTimer.stop()
-                }
-                else {
-                    mqttClient.disconnectFromHost()
-                }
-            }
-        }
-    }
+    Component.onDestruction: cancelSiriRequest()
 
-    function addMqttVehicle(topic, payload) {
-        var vehicle = JSON.parse(payload).VP
-        var vehicleUniqueId = VehicleHeading.key(["helsinki", vehicle.oper, vehicle.veh])
+    function receiveMqttPositions(topic, payload) {
+        if (!liveActive)
+            return
+        var positions = vehiclePositionDecoder.decode(topic, payload)
         var now = Date.now() / 1000
-        VehicleHeading.prune(vehicleModel.vehicleHeadingHistory, now)
-        var heading = VehicleHeading.update(vehicleModel.vehicleHeadingHistory, {
-            id: vehicleUniqueId,
-            time: vehicle.tsi,
-            latitude: vehicle.lat,
-            longitude: vehicle.long,
-            trip: VehicleHeading.key([vehicle.oday, vehicle.route, vehicle.dir, vehicle.start]),
-            bearing: vehicle.hdg,
-            stopped: VehicleHeading.key([vehicle.stop]) !== undefined
-        }, now)
-        if (heading.ignored)
+        for (var index = 0; index < positions.length; ++index) {
+            var position = positions[index]
+            var route = liveSources.routes[LiveVehicles.streamRouteKey(position.feed, position.route)]
+            if (route)
+                applyVehiclePosition(position, route, now)
+        }
+    }
+
+    function cancelSiriRequest() {
+        ++siriGeneration
+        siriTimeout.stop()
+        if (siriRequest) {
+            var pending = siriRequest
+            siriRequest = null
+            pending.abort()
+        }
+    }
+
+    function requestSiriPositions() {
+        if (!liveActive || siriRequest)
+            return
+        var now = Date.now() / 1000
+        var missingStream = liveSources.fallback.some(function(route) {
+            return !LiveVehicles.isFresh(streamTimestamps[route.key], now)
+        })
+        if (!missingStream)
             return
 
-        if (vehicleUniqueId) {
-            for (var vehicleIndex = 0; vehicleIndex < vehicleModel.count; ++vehicleIndex) {
-                if (vehicleModel.get(vehicleIndex).modelUniqueId === vehicleUniqueId) {
-                    vehicleModel.remove(vehicleIndex)
-                    break
-                }
+        var generation = ++siriGeneration
+        siriTimeout.restart()
+        siriRequest = Sirilive.requestPositions(liveRegion, function(positions) {
+            if (generation !== siriGeneration || !liveActive)
+                return
+            siriTimeout.stop()
+            siriRequest = null
+            var receivedAt = Date.now() / 1000
+            for (var index = 0; index < positions.length; ++index) {
+                var position = positions[index]
+                var route = LiveVehicles.legacyRoute(liveSources.fallback, position.mode, position.code)
+                if (route && !LiveVehicles.isFresh(streamTimestamps[route.key], receivedAt))
+                    applyVehiclePosition(position, route, receivedAt)
+            }
+        })
+    }
+
+    function applyVehiclePosition(position, route, now) {
+        var index = -1
+        var id = VehicleHeading.key([position.source, position.feed, position.id])
+        for (var rowIndex = 0; rowIndex < vehicleModel.count; ++rowIndex) {
+            if (vehicleModel.get(rowIndex).modelUniqueId === id) {
+                index = rowIndex
+                break
             }
         }
-        // Mqtt API doesn't support subway or ferry yet so leave those colors out for now
-        var vehicleColor = "#08a7cc"; // Default to bus
-        if (topic.substring(27, 31) === "tram") {
-            vehicleColor = "#925bc6"
+        var previousTime = index >= 0 ? vehicleModel.get(index).modelTime : undefined
+        var row = LiveVehicles.positionRow(position, route, now, vehicleModel.vehicleHeadingHistory,
+                                            previousTime, Theme.theme.general.TRANSPORT_COLORS)
+        if (!row)
+            return
+
+        if (index >= 0)
+            vehicleModel.set(index, row)
+        else
+            vehicleModel.append(row)
+        lastPositionAt = Math.max(lastPositionAt, Math.min(row.modelTime, now))
+        var source = position.source + " (" + position.feed + ")"
+        if (loggedSources[route.key] !== source) {
+            loggedSources[route.key] = source
+            console.debug("Live vehicles " + route.key + " via " + source)
         }
-        else if (topic.substring(27, 32) === "train") {
-            vehicleColor = "#61b700"
+
+        if (position.source !== "siri" && liveSources.fallback.length) {
+            streamTimestamps[route.key] = Math.max(Math.min(row.modelTime, now), streamTimestamps[route.key] || 0)
+            for (var staleIndex = vehicleModel.count - 1; staleIndex >= 0; --staleIndex) {
+                var candidate = vehicleModel.get(staleIndex)
+                if (candidate.modelSource === "siri" && candidate.modelRoute === route.key)
+                    vehicleModel.remove(staleIndex)
+            }
         }
-        var vehicleSpeed = Math.round(vehicle.spd * 3.6) // Convert to km/h
-        vehicleModel.append({modelUniqueId: vehicleUniqueId || "",
-                             modelLongitude: vehicle.long, modelLatitude: vehicle.lat,
-                             modelCode: vehicle.desi, modelColor: vehicleColor,
-                             modelBearing: heading.modelBearing, modelHasBearing: heading.modelHasBearing,
-                             modelSpeed: vehicleSpeed})
     }
 
     function next_station() {
@@ -132,43 +191,6 @@ Item {
         flickable_map.map.removeMapObject(root_group)
     }
 
-    function receiveVehicleLocation() {
-        Sirilive.new_live_instance(vehicleModel, Storage.getSetting('api'))
-
-        var epochTime = vehicleModel.timeStamp
-
-        if (!epochTime) {
-            flickable_map.timeStamp.text = qsTr(" Backend error ")
-            return
-        }
-
-        // Convert Turku specific seconds to milliseconds
-        if (Storage.getSetting('api') === 'turku') {
-            epochTime *= 1000
-        }
-
-        var timeDifference = Date.now() - epochTime
-        timeDifference /= 1000  // Convert milliseconds to seconds
-
-        if (timeDifference > 0 && timeDifference < 60) {
-            flickable_map.timeStamp.text = qsTr(" Updated ") + Math.round(timeDifference) + qsTr(" s ago ")
-        }
-        else {
-            var updatedDate = new Date(0)
-
-            if (updatedDate.getTimezoneOffset() < 180) {
-                var dayLightSavingTime = 0
-                dayLightSavingTime = parseInt(epochTime)
-                dayLightSavingTime += 3600000
-                epochTime = dayLightSavingTime.toString()
-            }
-
-            updatedDate.setMilliseconds(epochTime)
-            flickable_map.timeStamp.text =
-                    qsTr(" Updated ") + Qt.formatDateTime(updatedDate, "d.M. hh:mm:ss ")
-        }
-    }
-
     ListModel {
         id: stationModel
     }
@@ -183,39 +205,41 @@ Item {
 
     ListModel {
         id: vehicleModel
-        property bool done: false
-        property string timeStamp: ""
-        property var vehicleCodesToShowOnMap: []
         property var vehicleHeadingHistory: ({})
     }
 
     Timer {
-        id: vehicleUpdateTimer
-        interval: appWindow.currentApi !== "helsinki" ? 3000 : 300
-        repeat: appWindow.currentApi !== "helsinki"
+        interval: 1000
+        repeat: true
+        running: map_element.liveActive
         onTriggered: {
-            if (appWindow.currentApi === "helsinki") {
-                mqttClient.port = "8883"
-                mqttClient.connectToHost()
-                for (var allowedLine in vehicleModel.vehicleCodesToShowOnMap) {
-                    var vehicleToSubscribe = mqttClient.subscribe("/hfp/v2/journey/ongoing/vp/+/+/+/" +
-                            vehicleModel.vehicleCodesToShowOnMap[allowedLine].gtfsId
-                            + "/#");
-                    vehicleToSubscribe.messageReceived.connect(addMqttVehicle)
-                    mqttSubscriptionMap.push(vehicleToSubscribe)
-                }
+            var now = Date.now() / 1000
+            map_element.liveClock = now
+            for (var index = vehicleModel.count - 1; index >= 0; --index) {
+                if (vehicleModel.get(index).modelExpiresAt <= now)
+                    vehicleModel.remove(index)
             }
-            else {
-                receiveVehicleLocation()
-            }
+            VehicleHeading.prune(vehicleModel.vehicleHeadingHistory, now)
         }
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: map_element.liveActive && map_element.liveSources.fallback.length > 0
+        onTriggered: map_element.requestSiriPositions()
+    }
+
+    Timer {
+        id: siriTimeout
+        interval: 10000
+        onTriggered: map_element.cancelSiriRequest()
     }
 
     FlickableMap {
         id: flickable_map
         property alias start_point: startPoint
         property alias end_point: endPoint
-        property alias timeStamp: timeStamp
 
         anchors.fill: parent
 
@@ -273,10 +297,12 @@ Item {
             }
         }
 
-        // This is the vehicles moving on map
-        MapItemView {
-            id: vehicleView
+        // Older Qt Location versions can miss role changes in MapItemView.
+        Instantiator {
             model: vehicleModel
+            onObjectAdded: flickable_map.addMapItem(object)
+            onObjectRemoved: flickable_map.removeMapItem(object)
+
             delegate: MapQuickItem {
                 coordinate: QtPositioning.coordinate(modelLatitude, modelLongitude)
                 sourceItem:
@@ -290,7 +316,7 @@ Item {
                     Text {
                         id: lineCodeText
                         anchors.centerIn: parent
-                        anchors.verticalCenterOffset: appWindow.currentApi === "helsinki" ? -8 : 0
+                        anchors.verticalCenterOffset: modelHasSpeed ? -8 : 0
                         font.pixelSize: 20
                         font.bold: true
                         text: modelCode
@@ -298,8 +324,8 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         anchors.verticalCenterOffset: 8
-                        text: appWindow.currentApi === "helsinki" ? modelSpeed + "km/h" : ""
-                        visible: appWindow.currentApi === "helsinki"
+                        text: qsTr("%1 km/h").arg(modelSpeed)
+                        visible: modelHasSpeed
                         font.pixelSize: 12
                         font.bold: true
                     }
@@ -358,7 +384,7 @@ Item {
             anchors.bottom: parent.bottom
             anchors.right: parent.right
             z: 100
-            property alias text: timeStampText.text
+            visible: timeStampText.text.length > 0
 
             sourceItem:
                 Rectangle {
@@ -371,7 +397,20 @@ Item {
                     id: timeStampText
                     anchors.centerIn: parent
                     font.bold: true
-                    text: ""
+                    text: {
+                        if (!map_element.liveActive)
+                            return ""
+                        if (map_element.liveSources.unsupported) {
+                            if (map_element.liveSources.hfp.length || map_element.liveSources.regional.length
+                                    || map_element.liveSources.fallback.length)
+                                return qsTr("Live positions unavailable for some routes")
+                            return qsTr("Live vehicle positions unavailable")
+                        }
+                        var age = map_element.liveClock - map_element.lastPositionAt
+                        return age < LiveVehicles.expirySeconds
+                               ? qsTr(" Updated ") + Math.max(0, Math.round(age)) + qsTr(" s ago ")
+                               : ""
+                    }
                 }
             }
         }
@@ -466,14 +505,13 @@ Item {
     }
 
     function initialize(multipleRoutes) {
+        liveInitialized = false
+        var liveLegs = []
+        var itineraryIndex = multipleRoutes || appWindow.itinerariesIndex < 0 ? 0 : appWindow.itinerariesIndex
+        liveRegion = appWindow.itinerariesModel.get(itineraryIndex).regionId || appWindow.currentApi
+        console.debug("Itinerary map initializing for " + liveRegion)
         flickable_map.addMapItem(current_position)
-
-        if (appWindow.currentApi === "helsinki" || appWindow.currentApi === "turku" || appWindow.currentApi === "tampere") {
-            vehicleUpdateTimer.start()
-        }
-
         Helper.clear_objects()
-        vehicleModel.vehicleCodesToShowOnMap = []
 
         // Add startPoint to the map
         add_station2(appWindow.itinerariesModel.get(0).legs.get(0).from, appWindow.itinerariesModel.get(0).legs.get(0).from.name)
@@ -487,11 +525,11 @@ Item {
         if (multipleRoutes === true) {
             var countOfRoutes = appWindow.itinerariesModel.count;
             for (var routeIndex = 0; routeIndex < countOfRoutes; ++routeIndex) {
-                add_route_to_map(routeIndex)
+                add_route_to_map(routeIndex, liveLegs)
             }
         }
         else if (appWindow.itinerariesIndex >= 0) {
-                add_route_to_map(appWindow.itinerariesIndex)
+                add_route_to_map(appWindow.itinerariesIndex, liveLegs)
         }
 
         // Add endPoint to the map
@@ -501,9 +539,14 @@ Item {
                 appWindow.itinerariesModel.get(0).legs.get(countOfLegs - 1).to.longitude
         flickable_map.end_point.coordinate.latitude =
                 appWindow.itinerariesModel.get(0).legs.get(countOfLegs - 1).to.latitude
+        liveSources = LiveVehicles.sourceRoutes(liveLegs, liveRegion)
+        console.debug("Itinerary map initialized for " + liveRegion
+                      + ", MQTT subscriptions "
+                      + (liveSources.hfp.length + liveSources.regional.length))
+        liveInitialized = true
     }
 
-    function add_route_to_map(route_index) {
+    function add_route_to_map(route_index, liveLegs) {
         var countOfLegs = appWindow.itinerariesModel.get(route_index).legs.count
         for (var legindex = 0; legindex < countOfLegs; ++legindex) {
             var legdata = appWindow.itinerariesModel.get(route_index).legs.get(legindex)
@@ -529,12 +572,7 @@ Item {
             flickable_map.addMapItem(p)
 
             if (legdata.type !== "walk") {
-                vehicleModel.vehicleCodesToShowOnMap.push(
-                            {"gtfsId": legdata.gtfsId,
-                                "type": legdata.type,
-                                "code": legdata.code})
-            }
-            if(legdata.type !== "walk") {
+                liveLegs.push({gtfsId: legdata.gtfsId || "", type: legdata.type, code: legdata.code || ""})
                 var countOfStops = appWindow.itinerariesModel.get(route_index).legs.get(legindex).locs.count
                 for(var stopindex = 0; stopindex < countOfStops; ++stopindex) {
                     var loc = legdata.locs.get(stopindex)

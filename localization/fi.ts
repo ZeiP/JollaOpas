@@ -266,6 +266,11 @@
         <source>Deleting</source>
         <translation>Poistetaan</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/MainPage.qml" line="230"/>
+        <source>Find a stop</source>
+        <translation>Etsi pysäkki</translation>
+    </message>
 </context>
 <context>
     <name>MapElement</name>
@@ -275,15 +280,29 @@
         <translation> Palvelinvirhe </translation>
     </message>
     <message>
-        <location filename="../qml/components/MapElement.qml" line="137"/>
-        <location filename="../qml/components/MapElement.qml" line="151"/>
+        <location filename="../qml/components/MapElement.qml" line="402"/>
         <source> Updated </source>
         <translation> Päivitetty </translation>
     </message>
     <message>
-        <location filename="../qml/components/MapElement.qml" line="137"/>
+        <location filename="../qml/components/MapElement.qml" line="402"/>
         <source> s ago </source>
         <translation> s sitten </translation>
+    </message>
+    <message>
+        <location filename="../qml/components/MapElement.qml" line="318"/>
+        <source>%1 km/h</source>
+        <translation>%1 km/h</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/MapElement.qml" line="397"/>
+        <source>Live positions unavailable for some routes</source>
+        <translation>Joidenkin linjojen reaaliaikaiset sijainnit eivät ole saatavilla</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/MapElement.qml" line="398"/>
+        <source>Live vehicle positions unavailable</source>
+        <translation>Ajoneuvojen reaaliaikaiset sijainnit eivät ole saatavilla</translation>
     </message>
 </context>
 <context>
@@ -779,6 +798,210 @@
         <location filename="../qml/js/translations.js" line="42"/>
         <source>Transit</source>
         <translation>Transit</translation>
+    </message>
+</context>
+<context>
+    <name>StopDelegate</name>
+    <message>
+        <location filename="../qml/components/StopDelegate.qml" line="48"/>
+        <source>Departures</source>
+        <translation>Lähdöt</translation>
+    </message>
+</context>
+<context>
+    <name>BoardNameDialog</name>
+    <message>
+        <location filename="../qml/pages/BoardNameDialog.qml" line="17"/>
+        <source>Save</source>
+        <translation>Tallenna</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BoardNameDialog.qml" line="18"/>
+        <location filename="../qml/pages/BoardNameDialog.qml" line="24"/>
+        <location filename="../qml/pages/BoardNameDialog.qml" line="25"/>
+        <source>Board name</source>
+        <translation>Lähtötaulun nimi</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BoardNameDialog.qml" line="38"/>
+        <source>A board with this name already exists</source>
+        <translation>Samanniminen lähtötaulu on jo olemassa</translation>
+    </message>
+</context>
+<context>
+    <name>DepartureBoardPage</name>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="270"/>
+        <source>Choose stops</source>
+        <translation>Valitse pysäkit</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="276"/>
+        <source>Save board</source>
+        <translation>Tallenna lähtötaulu</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="282"/>
+        <source>Remove from favorite stops</source>
+        <translation>Poista suosikkipysäkeistä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="282"/>
+        <source>Add to favorite stops</source>
+        <translation>Lisää suosikkipysäkkeihin</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="292"/>
+        <source>Departures</source>
+        <translation>Lähdöt</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="310"/>
+        <source>Next departures</source>
+        <translation>Seuraavat lähdöt</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="311"/>
+        <source>Departures from</source>
+        <translation>Lähdöt alkaen</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="365"/>
+        <source>Couldn't update saved stops or boards</source>
+        <translation>Tallennettujen pysäkkien tai lähtötaulujen päivitys ei onnistunut</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="375"/>
+        <source>This time is skipped when clocks change. Choose another time.</source>
+        <translation>Tätä kellonaikaa ei ole kellojen siirron vuoksi. Valitse toinen aika.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="376"/>
+        <source>Couldn't load departures for %1</source>
+        <translation>Pysäkin %1 lähtöjä ei voitu ladata</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="377"/>
+        <source>No departures in this three-hour window</source>
+        <translation>Ei lähtöjä seuraavan kolmen tunnin aikana</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="383"/>
+        <source>Retry</source>
+        <translation>Yritä uudelleen</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="411"/>
+        <source>Live</source>
+        <translation>Reaaliaikainen</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DepartureBoardPage.qml" line="422"/>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+</context>
+<context>
+    <name>StopChooserPage</name>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="109"/>
+        <source>Selected stops</source>
+        <translation>Valitut pysäkit</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="119"/>
+        <source>Saved boards</source>
+        <translation>Tallennetut lähtötaulut</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="129"/>
+        <source>Favorite stops</source>
+        <translation>Suosikkipysäkit</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="250"/>
+        <source>Cancel selection</source>
+        <translation>Peruuta valinta</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="226"/>
+        <source>Choose stops</source>
+        <translation>Valitse pysäkit</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="226"/>
+        <source>Find a stop</source>
+        <translation>Etsi pysäkki</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="231"/>
+        <source>Search stop names</source>
+        <translation>Hae pysäkin nimellä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="266"/>
+        <source>Apply (%1)</source>
+        <translation>Käytä valintaa (%1)</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="266"/>
+        <source>Show departures (%1)</source>
+        <translation>Näytä lähdöt (%1)</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="268"/>
+        <source>Select stops</source>
+        <translation>Valitse useita pysäkkejä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="289"/>
+        <source>You can choose up to %1 stops</source>
+        <translation>Voit valita enintään %1 pysäkkiä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="306"/>
+        <source>Couldn't update saved stops or boards</source>
+        <translation>Tallennettujen pysäkkien tai lähtötaulujen päivitys ei onnistunut</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="307"/>
+        <source>Couldn't search for stops</source>
+        <translation>Pysäkkihaku ei onnistunut</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="307"/>
+        <source>No matching stops</source>
+        <translation>Ei hakua vastaavia pysäkkejä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="312"/>
+        <source>Retry</source>
+        <translation>Yritä uudelleen</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="385"/>
+        <source>Add to favorite stops</source>
+        <translation>Lisää suosikkipysäkkeihin</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="385"/>
+        <source>Remove from favorite stops</source>
+        <translation>Poista suosikkipysäkeistä</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="395"/>
+        <source>Rename</source>
+        <translation>Nimeä uudelleen</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="399"/>
+        <source>Remove</source>
+        <translation>Poista</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/StopChooserPage.qml" line="402"/>
+        <source>Removing board</source>
+        <translation>Poistetaan lähtötaulu</translation>
     </message>
 </context>
 </TS>

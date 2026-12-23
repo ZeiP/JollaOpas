@@ -93,7 +93,8 @@ enum ClientError
     SocketOperationError,
     SocketSslInternalError,
     SocketSslInvalidUserDataError,
-    SocketTemporaryError
+    SocketTemporaryError,
+    BrokerConnectionRefused
 };
 
 class ClientPrivate;

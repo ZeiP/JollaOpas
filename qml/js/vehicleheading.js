@@ -56,7 +56,7 @@ function result(bearing, ignored) {
     }
 }
 
-function update(history, observation, now) {
+function update(history, observation, now, observationExpiry) {
     var time = number(observation.time)
     var latitude = number(observation.latitude)
     var longitude = number(observation.longitude)
@@ -76,7 +76,7 @@ function update(history, observation, now) {
             time - now >= expirySeconds || !(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180))
         return result(bearing, false)
 
-    if (now - time >= expirySeconds)
+    if (now - time >= (observationExpiry || expirySeconds))
         return result(undefined, true)
 
     if (previous && !tripChanged && time - previous.time < expirySeconds) {

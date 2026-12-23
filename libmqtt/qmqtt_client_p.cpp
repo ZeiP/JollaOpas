@@ -429,8 +429,10 @@ void QMQTT::ClientPrivate::onNetworkReceived(const QMQTT::Frame& frm)
 void QMQTT::ClientPrivate::handleConnack(const quint8 ack)
 {
     Q_Q(Client);
-    Q_UNUSED(ack);
-    emit q->connected();
+    if (ack == 0)
+        emit q->connected();
+    else
+        emit q->error(BrokerConnectionRefused);
 }
 
 void QMQTT::ClientPrivate::handlePublish(const Message& message)

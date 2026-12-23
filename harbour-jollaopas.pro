@@ -35,6 +35,12 @@ localization.path = /usr/share/$${TARGET}
 
 INSTALLS += localization
 
+nanopb_license.files = third_party/nanopb/LICENSE.txt
+nanopb_license.path = /usr/share/$${TARGET}/licenses/nanopb
+gtfs_realtime_license.files = third_party/gtfs-realtime/LICENSE.txt
+gtfs_realtime_license.path = /usr/share/$${TARGET}/licenses/gtfs-realtime
+INSTALLS += nanopb_license gtfs_realtime_license
+
 lupdate_only{
 SOURCES += \
     qml/pages/*.qml \
@@ -89,15 +95,27 @@ SOURCES += \
     libmqtt/qmqtt_websocketiodevice.cpp
 
 HEADERS += $$PUBLIC_HEADERS $$PRIVATE_HEADERS
+HEADERS += src/departuretime.h src/vehiclepositiondecoder.h \
+    third_party/gtfs-realtime/gtfs-realtime.pb.h \
+    third_party/nanopb/pb.h \
+    third_party/nanopb/pb_common.h \
+    third_party/nanopb/pb_decode.h
 RESOURCES += \
     jollaopas.qrc
 
 SOURCES += src/main.cpp \
+    src/departuretime.cpp \
     src/qmlmqttclient.cpp \
     src/qmlmqttsubscription.cpp \
+    src/vehiclepositiondecoder.cpp \
+    third_party/gtfs-realtime/gtfs-realtime.pb.c \
+    third_party/nanopb/pb_common.c \
+    third_party/nanopb/pb_decode.c
 
 INCLUDEPATH += \
-    src 
+    src \
+    third_party/gtfs-realtime \
+    third_party/nanopb
 
 include(version.pri)
 include(common.pri)

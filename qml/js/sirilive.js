@@ -30,170 +30,78 @@
 **********************************************************************/
 
 .pragma library
-.import "vehicleheading.js" as VehicleHeading
 
-var API = {}
-API['tampere'] = {}
-API['tampere'].URL = 'http://data.itsfactory.fi/siriaccess/vm/json'
+var endpoints = {
+    tampere: "http://data.itsfactory.fi/siriaccess/vm/json",
+    turku: "http://data.foli.fi/siri/vm"
+};
 
-API['turku'] = {}
-API['turku'].URL = 'http://data.foli.fi/siri/vm'
+function requestPositions(region, callback) {
+    var request = new XMLHttpRequest();
+    request.open("GET", endpoints[region]);
+    request.setRequestHeader("Cache-Control", "no-cache");
+    request.onreadystatechange = function() {
+        if (request.readyState !== XMLHttpRequest.DONE)
+            return;
 
-//sirilive instance
-var _instance = null
-var _http_request = null
-var _request_parent = null
-
-// Returns true if vehicle is found in the list of allowedVehicles
-function showVehicle(vehicle, allowedVehicles) {
-    for (var index in allowedVehicles)
-    {
-        var allowedVehicleCode = allowedVehicles[index].code
-        // Bus lines have possibly letter in Reittiopas API but not in Siri so leaving it out
-        if (allowedVehicles[index].type === "bus" && vehicle.type === "bus") {
-            allowedVehicleCode = allowedVehicleCode.replace(/[A-Z]$/, '')
-            vehicle.code = vehicle.code.replace(/[A-Z]$/, '')
+        var positions = [];
+        if (request.status === 200) {
+            try {
+                positions = parsePositions(JSON.parse(request.responseText), region);
+            } catch (error) {
+                // Leave the last valid positions visible until they expire.
+            }
         }
-        if (allowedVehicles[index].type === vehicle.type && allowedVehicleCode === vehicle.code) {
-            return true
-        }
-        else if (allowedVehicles[index].type === "metro" && allowedVehicles[index].type === vehicle.type ) {
-            return true // Show all subways with "M" or "V" code
-        }
-    }
-    return false
+        callback(positions);
+    };
+    request.send();
+    return request;
 }
 
-function SiriLive() {
-    this.model = null
+function timestamp(value) {
+    if (value === undefined || value === null || value === "")
+        return undefined;
+    var seconds = Number(value);
+    if (isNaN(seconds))
+        return Date.parse(value) / 1000;
+    return seconds > 1e11 ? seconds / 1000 : seconds;
 }
 
-SiriLive.prototype.api_request = function() {
-    _http_request = new XMLHttpRequest()
-    this.model.done = false
-
-    _request_parent = this
-    _http_request.onreadystatechange = _request_parent.result_handler
-
-    _http_request.open("GET", API[this.api_type].URL)
-    _http_request.send()
-}
-
-function new_live_instance(vehicle_model, api_type) {
-    if(_instance)
-        delete _instance
-
-    _instance = new LiveResult(vehicle_model, api_type)
-    return _instance
-}
-
-function get_live_instance() {
-    return _instance
-}
-
-LiveResult.prototype = new SiriLive()
-LiveResult.prototype.constructor = LiveResult
-function LiveResult(vehicle_model, api_type) {
-    this.api_type = api_type
-    this.model = vehicle_model
-    this.api_request()
-}
-
-LiveResult.prototype.result_handler = function() {
-    if (_http_request.readyState == XMLHttpRequest.DONE) {
-        if (_http_request.status != 200 && _http_request.status != 304) {
-            //console.debug('HTTP error ' + _http_request.status)
-            this.model.done = true
-            return
+function parsePositions(data, region) {
+    var positions = [];
+    if (region === "tampere") {
+        var activities = data.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity || [];
+        for (var index = 0; index < activities.length; ++index) {
+            var activity = activities[index];
+            var journey = activity.MonitoredVehicleJourney || {};
+            var code = (journey.LineRef || {}).value;
+            if (code === undefined)
+                continue;
+            code = String(code);
+            var location = journey.VehicleLocation || {};
+            var frame = journey.FramedVehicleJourneyRef || {};
+            positions.push({
+                source: "siri", feed: region, id: (journey.VehicleRef || {}).value,
+                code: code, mode: code === "1" || code === "3" ? "tram" : "bus",
+                time: timestamp(activity.RecordedAtTime), latitude: location.Latitude, longitude: location.Longitude,
+                journey: [code, (journey.DirectionRef || {}).value,
+                          (frame.DataFrameRef || {}).value, frame.DatedVehicleJourneyRef],
+                bearing: journey.Bearing, stopped: (journey.MonitoredCall || {}).VehicleAtStop === true
+            });
         }
     } else {
-        return
-    }
-
-    var parent = _request_parent
-    var vehicles = JSON.parse(_http_request.responseText)
-    var time_stamp
-    if (parent.api_type === 'tampere') {
-        time_stamp = vehicles.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].ResponseTimestamp
-    }
-    else if (parent.api_type === 'turku') {
-        time_stamp = vehicles.result.responsetimestamp
-    }
-    _request_parent.model.timeStamp = time_stamp
-
-    _request_parent.parse_json(vehicles, parent)
-    _request_parent.model.done = true
-}
-
-function appendVehicle(model, observation, now, code, color) {
-    var heading = VehicleHeading.update(model.vehicleHeadingHistory, observation, now)
-    model.append({modelLongitude: observation.longitude, modelLatitude: observation.latitude,
-                  modelCode: code, modelColor: color, modelBearing: heading.modelBearing,
-                  modelHasBearing: heading.modelHasBearing})
-}
-
-LiveResult.prototype.parse_json = function(vehicles, parent) {
-    if (typeof parent.model.clear === "function") {
-        parent.model.clear()
-    }
-
-    var monitoredVehicle, vehicleData, code;
-    var color = "#08a7cc";
-    var vehicleTypeAndCode = {};
-    var allowedVehicles = parent.model.vehicleCodesToShowOnMap
-    var now = Date.now() / 1000
-    VehicleHeading.prune(parent.model.vehicleHeadingHistory, now)
-
-    if (parent.api_type === 'tampere') {
-        var activities = vehicles.Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity
-        for (monitoredVehicle in activities) {
-            vehicleData = activities[monitoredVehicle]
-            var journey = vehicleData.MonitoredVehicleJourney
-            code = journey.LineRef.value
-            // The vehicle type isn't available in the API, so hard-code the tram lines.
-            if (code == "1" || code == "3") {
-                vehicleTypeAndCode = {"type": "tram", "code": code}
-            }
-            else {
-                vehicleTypeAndCode = {"type": "bus", "code": code}
-            }
-            if (showVehicle(vehicleTypeAndCode, allowedVehicles)) {
-                var location = journey.VehicleLocation || {}
-                var frame = journey.FramedVehicleJourneyRef || {}
-                appendVehicle(parent.model, {
-                    id: VehicleHeading.key(["tampere", (journey.VehicleRef || {}).value]),
-                    time: VehicleHeading.number(vehicleData.RecordedAtTime) / 1000,
-                    latitude: location.Latitude,
-                    longitude: location.Longitude,
-                    trip: VehicleHeading.key([code, (journey.DirectionRef || {}).value,
-                                             (frame.DataFrameRef || {}).value, frame.DatedVehicleJourneyRef]),
-                    bearing: journey.Bearing,
-                    stopped: (journey.MonitoredCall || {}).VehicleAtStop === true
-                }, now, code, color)
-            }
+        for (var key in data.result.vehicles) {
+            var vehicle = data.result.vehicles[key];
+            if (!vehicle.monitored || vehicle.lineref === undefined)
+                continue;
+            var line = String(vehicle.lineref);
+            positions.push({
+                source: "siri", feed: region, id: vehicle.vehicleref || key, code: line, mode: "bus",
+                time: timestamp(vehicle.recordedattime), latitude: vehicle.latitude, longitude: vehicle.longitude,
+                journey: [line, vehicle.directionref, vehicle.originaimeddeparturetime],
+                bearing: vehicle.bearing, stopped: vehicle.vehicleatstop === true
+            });
         }
     }
-    else if (parent.api_type === 'turku') {
-        for (monitoredVehicle in vehicles.result.vehicles) {
-            vehicleData = vehicles.result.vehicles[monitoredVehicle]
-            // Turku API has lots of not monitored vehicles, skip them
-            if (vehicleData.monitored) {
-                code = vehicleData.lineref
-                // Default to bus in Turku for now
-                vehicleTypeAndCode = {"type": "bus", "code": code}
-                if (showVehicle(vehicleTypeAndCode, allowedVehicles)) {
-                    appendVehicle(parent.model, {
-                        id: VehicleHeading.key(["turku", vehicleData.vehicleref]) ||
-                            VehicleHeading.key(["turku", monitoredVehicle]),
-                        time: vehicleData.recordedattime,
-                        latitude: vehicleData.latitude,
-                        longitude: vehicleData.longitude,
-                        trip: VehicleHeading.key([code, vehicleData.directionref, vehicleData.originaimeddeparturetime]),
-                        bearing: vehicleData.bearing,
-                        stopped: vehicleData.vehicleatstop === true
-                    }, now, code, color)
-                }
-            }
-        }
-    }
+    return positions;
 }

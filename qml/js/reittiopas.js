@@ -35,7 +35,30 @@ var API = {}
 API['digitransitgeocoding'] = {}
 API['digitransitgeocoding'].URL = 'https://api.digitransit.fi/'
 API['digitransitgeocoding'].APIKEYNAME = 'digitransit-subscription-key'
-API['digitransitgeocoding'].APIKEYVALUE = '<insert your api key from https://portal-api.digitransit.fi/profile here>'
+API['digitransitgeocoding'].APIKEYVALUE = 'KEY VALUE'
+
+function routingRequest(router, operationName, query, variables, callback) {
+    var request = new XMLHttpRequest();
+    request.open("POST", API.digitransitgeocoding.URL + "routing/v2/" + router + "/gtfs/v1");
+    request.setRequestHeader("Content-Type", "application/json");
+    request.setRequestHeader(API.digitransitgeocoding.APIKEYNAME, API.digitransitgeocoding.APIKEYVALUE);
+    request.onreadystatechange = function() {
+        if (request.readyState !== XMLHttpRequest.DONE)
+            return;
+
+        var response = null;
+        if (request.status >= 200 && request.status < 300) {
+            try {
+                response = JSON.parse(request.responseText);
+            } catch (error) {
+                // Report malformed responses through the same path as HTTP failures.
+            }
+        }
+        callback(response && response.data, response && response.errors);
+    };
+    request.send(JSON.stringify({ operationName: operationName, query: query, variables: variables }));
+    return request;
+}
 
 /****************************************************************************************************/
 /*                     address to location                                                          */
@@ -117,7 +140,8 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
     var size = 5;
     var queryType = 'routing/v2/' + region.apiName + '/gtfs/v1';
 
-//    console.debug(JSON.stringify(parameters));
+    console.debug(JSON.stringify(parameters));
+    console.debug(queryType);
     var graphqlFromLon = parameters.from.split(',', 2)[0]
     var graphqlFromLat = parameters.from.split(',', 2)[1]
     var graphqlToLon = parameters.to.split(',', 2)[0]
@@ -143,9 +167,9 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
     if (region.identifier !== "finland") {
         query = query + ',transportModes:[' + parameters.modes + ']';
     }
-    query = query + graphqlArriveBy + '){itineraries{walkDistance,duration,startTime,endTime,legs{mode route{shortName gtfsId} duration startTime endTime from{lat lon name stop{code name}},intermediateStops{lat lon code name},to{lat lon name stop{code name}},distance, legGeometry{points}}}}}';
+    query = query + graphqlArriveBy + '){itineraries{walkDistance,duration,startTime,endTime,legs{mode route{shortName gtfsId} duration startTime endTime from{lat lon name stop{gtfsId code name platformCode}},intermediateStops{gtfsId lat lon code name platformCode},to{lat lon name stop{gtfsId code name platformCode}},distance, legGeometry{points}}}}}';
 
-//    console.debug(query);
+    console.debug(query);
     var http_request = new XMLHttpRequest();
     http_request.open("POST", API['digitransitgeocoding'].URL + queryType);
     http_request.setRequestHeader("Content-Type", "application/graphql");
@@ -154,9 +178,11 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
     http_request.onreadystatechange = function() {
         if (http_request.readyState === XMLHttpRequest.DONE) {
             itineraries_json = JSON.parse(http_request.responseText);
-//            console.debug("Query json result: " + JSON.stringify(itineraries_json));
+            console.debug("Query json result: " + JSON.stringify(itineraries_json));
             for (var index in itineraries_json.data.plan.itineraries) {
                 var output = {}
+                output.regionId = region.identifier
+                output.routerName = region.apiName
                 var route = itineraries_json.data.plan.itineraries[index]
                 output.length = 0
                 output.duration = Math.round(route.duration/60)
@@ -171,7 +197,7 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
                     output.legs[leg] = {
                         "type": legdata.mode.toLowerCase(),
                         "code": legdata.route ? legdata.route.shortName : "",
-                        "gtfsId": legdata.route ? legdata.route.gtfsId.split(':', 2)[1] : "",
+                        "gtfsId": legdata.route ? legdata.route.gtfsId : "",
                         "shortCode": legdata.from.stop ? legdata.from.stop.name : "",
                         "length": legdata.distance,
                         "polyline": legdata.legGeometry.points,
@@ -183,21 +209,27 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
                     }
                     output.legs[leg].from.name = legdata.from.name ? legdata.from.name : ""
                     output.legs[leg].from.time = new Date(legdata.startTime)
-                    output.legs[leg].from.shortCode = legdata.from.stop ? legdata.from.stop.code : ""
+                    output.legs[leg].from.shortCode = legdata.from.stop ? legdata.from.stop.code || "" : ""
+                    output.legs[leg].from.stopId = legdata.from.stop ? legdata.from.stop.gtfsId || "" : ""
+                    output.legs[leg].from.platformCode = legdata.from.stop ? legdata.from.stop.platformCode || "" : ""
                     output.legs[leg].from.latitude = legdata.from.lat
                     output.legs[leg].from.longitude = legdata.from.lon
                     output.legs[leg].to.name = legdata.to.name ? legdata.to.name : ""
                     output.legs[leg].to.time = new Date(legdata.endTime)
-                    output.legs[leg].to.shortCode = legdata.to.stop ? legdata.to.stop.code : ""
+                    output.legs[leg].to.shortCode = legdata.to.stop ? legdata.to.stop.code || "" : ""
+                    output.legs[leg].to.stopId = legdata.to.stop ? legdata.to.stop.gtfsId || "" : ""
+                    output.legs[leg].to.platformCode = legdata.to.stop ? legdata.to.stop.platformCode || "" : ""
                     output.legs[leg].to.latitude = legdata.to.lat
                     output.legs[leg].to.longitude = legdata.to.lon
                     for (var stopindex in legdata.intermediateStops) {
                         var locdata = legdata.intermediateStops[stopindex]
                         // TODO: Investigate if it's easily possible to retrieve stop times
-                        // from digitransit graphql API
+                        // from Digitransit graphql API
                         output.legs[leg].locs[stopindex] = {
                             "name" : locdata.name,
-                            "shortCode" : locdata.code,
+                            "shortCode" : locdata.code || "",
+                            "stopId" : locdata.gtfsId || "",
+                            "platformCode" : locdata.platformCode || "",
                             "latitude" : locdata.lat,
                             "longitude" : locdata.lon,
                             "arrTime" : 0,
@@ -205,7 +237,7 @@ function get_route(parameters, itineraries_model, itineraries_json, region) {
                             "time_diff": 0
                         }
                     }
-                    /* update the first and last time using any other transportation than walking */
+                    // Update the first and last time using any other transportation than walking.
                     if(!output.first_transport && legdata.mode !== "WALK") {
                         output.first_transport = new Date(legdata.startTime)
                     }

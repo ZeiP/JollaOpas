@@ -1,0 +1,17 @@
+transit_realtime.FeedMessage.entity type:FT_CALLBACK
+transit_realtime.FeedHeader.gtfs_realtime_version max_length:16
+transit_realtime.FeedHeader.feed_version type:FT_IGNORE
+transit_realtime.FeedEntity.id max_length:255
+transit_realtime.FeedEntity.trip_update type:FT_IGNORE
+transit_realtime.FeedEntity.alert type:FT_IGNORE
+transit_realtime.FeedEntity.shape type:FT_IGNORE
+transit_realtime.FeedEntity.stop type:FT_IGNORE
+transit_realtime.FeedEntity.trip_modifications type:FT_IGNORE
+transit_realtime.VehiclePosition.stop_id type:FT_IGNORE
+transit_realtime.VehicleDescriptor.id max_length:255
+transit_realtime.VehicleDescriptor.label type:FT_IGNORE
+transit_realtime.VehicleDescriptor.license_plate type:FT_IGNORE
+transit_realtime.TripDescriptor.trip_id max_length:255
+transit_realtime.TripDescriptor.route_id max_length:255
+transit_realtime.TripDescriptor.start_date max_length:16
+transit_realtime.TripDescriptor.start_time max_length:16

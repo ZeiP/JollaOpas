@@ -37,7 +37,13 @@ BackgroundItem {
     width: dateButton.width
     height: dateButton.height
     property date storedDate
-    property bool dateToday: true
+    property var referenceDate: null
+    property bool dateToday: {
+        var today = referenceDate || new Date()
+        return storedDate.getDate() === today.getDate()
+                && storedDate.getMonth() === today.getMonth()
+                && storedDate.getFullYear() === today.getFullYear()
+    }
     signal dateChanged(var newDate)
 
     onClicked: {
@@ -53,22 +59,11 @@ BackgroundItem {
         dateChanged(storedDate)
     }
 
-    onStoredDateChanged: {
-        var currentDate = new Date
-        if (storedDate.getDate() !== currentDate.getDate() ||
-                storedDate.getMonth() !== currentDate.getMonth() ||
-                storedDate.getFullYear() !== currentDate.getFullYear()) {
-            dateContainer.dateToday = false
-        }
-        else {
-            dateContainer.dateToday = true
-        }
-    }
-
     Label {
         id: dateButton
         font.pixelSize: Theme.fontSizeMedium
         anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         text: dateContainer.dateToday ? qsTr("Today") : Qt.formatDate(storedDate, "ddd d.M.")
     }
 }

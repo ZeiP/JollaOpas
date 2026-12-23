@@ -189,8 +189,8 @@ ApplicationWindow {
             apiName: "finland"
         }
 
-        function getRegion() {
-            var apiName = Storage.getSetting('api');
+        function getRegion(identifier) {
+            var apiName = identifier || Storage.getSetting('api');
             for (var i = 0; i < regions.count; i++) {
                 var value = regions.get(i);
                 if (apiName === value.identifier) {
